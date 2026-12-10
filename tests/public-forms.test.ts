@@ -40,6 +40,24 @@ describe('public form contracts', () => {
         expect(response.body.error.code).toBe('VALIDATION_ERROR');
     });
 
+    it('accepts the assessment and Maflow forms, which send no budget', async () => {
+        const { app } = await import('../src/app.js');
+        const request = (await import('supertest')).default;
+        for (const projectType of ['AI opportunity assessment', 'Maflow walkthrough request']) {
+            const response = await request(app).post('/api/contact').send({
+                name: 'Test Person',
+                workEmail: 'test@example.com',
+                companyName: 'Example Ltd',
+                projectType,
+                message: 'Requesting a personal walkthrough, please.',
+                sourcePage: '/assessment/',
+            });
+
+            expect(response.status).toBe(201);
+            expect(response.body.success).toBe(true);
+        }
+    });
+
     it('rejects an unauthenticated dashboard request', async () => {
         const { app } = await import('../src/app.js');
         const request = (await import('supertest')).default;

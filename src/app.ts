@@ -253,7 +253,11 @@ const contactSchema = z.object({
     companyName: text,
     phoneNumber: z.string().max(50).optional(),
     projectType: text,
-    budgetRange: z.string().trim().min(1).max(120).transform(clean),
+    // The contact page asks for (and requires) a budget, but the assessment
+    // and Maflow walkthrough forms post here without one, so it is optional
+    // at the API. A blank value is stored as "not given".
+    budgetRange: z.string().trim().max(120).transform(clean)
+        .optional().transform((v) => v || undefined),
     message: z.string().trim().min(10).max(5000).transform(clean),
     sourcePage: z.string().max(512).default('/'),
     website: z.string().trim().max(300).optional(),
