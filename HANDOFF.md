@@ -88,12 +88,26 @@ new paid services.
    `DOTENV_CONFIG_PATH=_backup/render.env node scripts/data/export-data.mjs`
    Expect 8 applied migrations and counts matching the live API
    (≥4 published case studies, ≥10 blog posts).
+   **Done 2026-12-10:** `_backup/imadi-db-backup-2026-12-10T11-22-43-843Z.json`
+   (live Neon, 8 migrations): AdminUser 1, AuditLog 82, BlogPost 13,
+   CaseStudy 4 (live API shows 4), ContactInquiry 0, NewsletterSubscriber 2,
+   SiteSettings 1. Columns match the MySQL schema; no value exceeds its
+   column length. Extra Neon sample table `playing_with_neon` is skipped by
+   `import-data.mjs`. The Render service is named **ImadiTechnologies** in the
+   dashboard (not imadi-platform-api). Render also shows a separate PostgreSQL
+   `imadi-db` "Suspended by Render" — not used by this site; leave it alone.
+   Re-export right before the domain switch (step 6).
 2. **Create the MySQL baseline migration** (needs Prisma engines, which this
    machine has): move the old PostgreSQL migrations out of the way
    (they stay in git history on `main`), then
    `npx prisma migrate diff --from-empty --to-schema-datamodel prisma/schema.prisma --script -o prisma/migrations/0_init_mysql/migration.sql`
    and set `prisma/migrations/migration_lock.toml` to `provider = "mysql"`.
    Then `npx prisma generate && npm run build` must pass.
+   **Done 2026-12-10:** PostgreSQL migrations moved to
+   `prisma/postgres-migrations-archive/`; `prisma/migrations/0_init_mysql/`
+   created (8 tables, utf8mb4); lock set to mysql; generate + build pass.
+   Note: `_backup/imadi-db-backup-2026-12-09...json` is from the OLD Neon
+   database (4 migrations, 2 case studies, 5 posts) — not the live backup.
 3. **hPanel (owner clicks; Cloudflare blocks the in-app browser).**
    - The owner's Websites page shows: `imadi-technologies.com` as a
      **WordPress** site (unknown purpose — ask before touching it) and two empty

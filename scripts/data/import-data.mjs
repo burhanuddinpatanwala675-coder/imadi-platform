@@ -18,7 +18,9 @@ const delegate = (name) => prisma[name[0].toLowerCase() + name.slice(1)];
 // Parents before children so foreign keys are satisfied.
 const order = ['AdminUser', 'PasswordResetToken', 'ContactInquiry', 'NewsletterSubscriber', 'BlogPost', 'CaseStudy', 'SiteSettings', 'AuditLog'];
 // Prisma's own bookkeeping tables (e.g. _prisma_migrations) are not data.
-const missing = Object.keys(backup.tables).filter((t) => !t.startsWith('_') && !order.includes(t));
+// Neon creates a sample table `playing_with_neon` in new projects; not app data.
+const ignored = ['playing_with_neon'];
+const missing = Object.keys(backup.tables).filter((t) => !t.startsWith('_') && !order.includes(t) && !ignored.includes(t));
 if (missing.length) throw new Error(`Backup has tables this script does not know: ${missing.join(', ')}`);
 
 function toRow(model, row) {
