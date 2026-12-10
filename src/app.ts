@@ -764,13 +764,11 @@ app.get(
                             {
                                 title: {
                                     contains: search,
-                                    mode: 'insensitive' as const,
                                 },
                             },
                             {
                                 excerpt: {
                                     contains: search,
-                                    mode: 'insensitive' as const,
                                 },
                             },
                         ],
@@ -1546,8 +1544,6 @@ app.get(
                                     {
                                         name: {
                                             contains: q,
-                                            mode:
-                                                'insensitive',
                                         },
                                     },
 
@@ -1555,8 +1551,6 @@ app.get(
                                     {
                                         workEmail: {
                                             contains: q,
-                                            mode:
-                                                'insensitive',
                                         },
                                     },
 
@@ -1564,8 +1558,6 @@ app.get(
                                     {
                                         companyName: {
                                             contains: q,
-                                            mode:
-                                                'insensitive',
                                         },
                                     },
 
@@ -1826,7 +1818,7 @@ app.post('/api/admin/media', csrf, requireAuth([AdminRole.super_admin, AdminRole
         if (bytes.length > Number(process.env.MEDIA_MAX_BYTES || 5_242_880)) return fail(res, 'VALIDATION_ERROR', 'The image is too large (maximum 5 MB).', 422);
         const extension = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif' }[match[1]];
         const storedName = `${crypto.randomUUID()}.${extension}`;
-        const uploadDir = path.join(__dirname, '../public/uploads');
+        const uploadDir = mediaUploadDir;
         await mkdir(uploadDir, { recursive: true });
         await writeFile(path.join(uploadDir, storedName), bytes, { flag: 'wx' });
         const url = `/uploads/${storedName}`;
@@ -2019,6 +2011,10 @@ const __dirname =
     );
 
 
+const mediaUploadDir = process.env.MEDIA_UPLOAD_DIR
+    ? path.resolve(process.env.MEDIA_UPLOAD_DIR)
+    : path.join(__dirname, '../public/uploads');
+
 const publicRoot = [
     path.resolve(__dirname, '../public'),
     path.resolve(__dirname, '../../public'),
@@ -2029,6 +2025,11 @@ if (!publicRoot) {
 }
 
 
+
+// Uploaded images live outside the deployed code when MEDIA_UPLOAD_DIR is
+// set (Hostinger replaces the app folder on every deploy), so they survive
+// redeploys. Without it they stay in public/uploads as before.
+app.use('/uploads', express.static(mediaUploadDir));
 
 app.use(
     express.static(

@@ -1,19 +1,14 @@
 generator client {
-  provider = "prisma-client-js"
+  provider      = "prisma-client-js"
+  // Hostinger's Node.js hosting runs on a RHEL-family Linux, so its Prisma
+  // engines are bundled alongside the one for the machine doing the build.
+  binaryTargets = ["native", "rhel-openssl-1.1.x", "rhel-openssl-3.0.x", "debian-openssl-3.0.x"]
 }
 
 datasource db {
-  provider  = "postgresql"
-  url       = env("DATABASE_URL")
-  // Neon's DATABASE_URL is the pooled (PgBouncer, transaction-mode) endpoint,
-  // which is right for normal app queries but breaks `prisma migrate deploy`:
-  // the migration engine needs a session-level Postgres advisory lock, which
-  // a transaction-mode pooler can't reliably hold, so migrations time out
-  // waiting for a lock they can never get. DIRECT_URL should be Neon's
-  // direct (non-pooled) connection string — same credentials/database, just
-  // without "-pooler" in the hostname. Only migrate commands use this;
-  // the running app still queries through the pooled DATABASE_URL.
-  directUrl = env("DIRECT_URL")
+  // MySQL / MariaDB on Hostinger. On Hostinger use 127.0.0.1 as the host.
+  provider = "mysql"
+  url      = env("DATABASE_URL")
 }
 
 enum AdminRole {
@@ -45,8 +40,8 @@ enum ContentStatus {
 
 model AdminUser {
   id           String    @id @default(cuid())
-  fullName     String
-  email        String    @unique
+  fullName     String @db.VarChar(512)
+  email        String    @unique @db.VarChar(255)
   passwordHash String
   role         AdminRole @default(editor)
 
@@ -76,28 +71,28 @@ model PasswordResetToken {
 
 model ContactInquiry {
   id          String @id @default(cuid())
-  name        String
-  workEmail   String
-  companyName String
-  phoneNumber String?
+  name        String @db.VarChar(512)
+  workEmail   String @db.VarChar(512)
+  companyName String @db.VarChar(512)
+  phoneNumber String? @db.VarChar(512)
 
-  projectType String
-  budgetRange String?
-  message     String
-  sourcePage  String
+  projectType String @db.VarChar(512)
+  budgetRange String? @db.VarChar(512)
+  message     String @db.Text
+  sourcePage  String @db.VarChar(512)
 
   // Optional context captured by the expanded contact form — none of these
   // are required, so older submissions simply have them as null.
-  website   String?
-  toolsUsed String?
-  timeline  String?
+  website   String? @db.Text
+  toolsUsed String? @db.Text
+  timeline  String? @db.VarChar(512)
 
   status InquiryStatus @default(new)
 
   assignedToId String?
   assignedTo   AdminUser? @relation("Assigned", fields: [assignedToId], references: [id])
 
-  notes String?
+  notes String? @db.Text
   utm   Json?
 
   createdAt DateTime @default(now())
@@ -107,9 +102,9 @@ model ContactInquiry {
 
 model NewsletterSubscriber {
   id    String @id @default(cuid())
-  email String @unique
+  email String @unique @db.VarChar(255)
 
-  firstName String?
+  firstName String? @db.VarChar(512)
 
   status SubscriberStatus @default(active)
 
@@ -123,21 +118,21 @@ model NewsletterSubscriber {
 
 model BlogPost {
   id      String @id @default(cuid())
-  title   String
-  slug    String @unique
-  excerpt String
-  content String
+  title   String @db.VarChar(512)
+  slug    String @unique @db.VarChar(255)
+  excerpt String @db.Text
+  content String @db.LongText
 
-  coverImageUrl String?
+  coverImageUrl String? @db.Text
 
   authorId String
   author   AdminUser @relation(fields: [authorId], references: [id])
 
-  category String
-  tags     String[]
+  category String @db.VarChar(512)
+  tags     Json
 
-  seoTitle       String?
-  seoDescription String?
+  seoTitle       String? @db.Text
+  seoDescription String? @db.Text
 
   publishedAt DateTime?
 
@@ -149,17 +144,17 @@ model BlogPost {
 
 model CaseStudy {
   id    String @id @default(cuid())
-  title String
-  slug  String @unique
+  title String @db.VarChar(512)
+  slug  String @unique @db.VarChar(255)
 
-  clientName String?
-  industry   String
+  clientName String? @db.VarChar(512)
+  industry   String @db.VarChar(512)
 
   // Project-type category driving the filter pills on the public
   // /case-studies/ index (AI & Automation, SaaS Products, Operations,
   // E-commerce, Social Impact, Custom Software). Optional — hides from
   // every filter until set.
-  projectType String?
+  projectType String? @db.VarChar(512)
 
   // Marks a case study for prominent placement — featured items sort first
   // on both the homepage proof section and the case-studies index.
@@ -167,16 +162,16 @@ model CaseStudy {
 
   // One-sentence hero summary shown under the title on the case-study page.
   // Optional — the hero just omits it when blank.
-  summary String?
+  summary String? @db.Text
 
-  challenge String
+  challenge String @db.Text
 
   // Why solving this problem mattered — shown in its own "Opportunity"
   // section on the case-study page, between Challenge and Solution.
-  opportunity String?
+  opportunity String? @db.Text
 
-  solution String
-  outcomes String
+  solution String @db.Text
+  outcomes String @db.Text
 
   // Optional structured proof points. Both stay empty/hidden on the public
   // site until an admin actually fills them in — technologies is a plain
@@ -184,15 +179,15 @@ model CaseStudy {
   // is a single verified metric line (e.g. "70% reduction in manual
   // processing"). Never auto-generated — only ever set by a human in the
   // admin dashboard.
-  technologies   String[] @default([])
-  impactHeadline String?
+  technologies   Json
+  impactHeadline String? @db.Text
 
   // Optional "How it works" workflow steps (e.g. ["Input", "Processing",
   // "AI/Automation", "Human review", "Result"]) and "Key features" bullets.
   // Both are plain ordered lists entered one item per line in the admin
   // dashboard; the section is hidden on the public page when empty.
-  howItWorks  String[] @default([])
-  keyFeatures String[] @default([])
+  howItWorks  Json
+  keyFeatures Json
 
   // Evidence-framework fields — every one is optional, plain human-entered
   // text, and hidden on the public page until filled in. None of these are
@@ -203,26 +198,26 @@ model CaseStudy {
   // processImprovements: bullets describing what manual/duplicate work was
   // removed or what systems got connected (e.g. "Order data no longer
   // re-typed between the store and the accounting system").
-  processImprovements String[] @default([])
+  processImprovements Json
   // beforeState / afterState: paired bullet lists for a "Before vs After"
   // comparison — plain descriptions, numbers only where genuinely known.
-  beforeState String[] @default([])
-  afterState  String[] @default([])
+  beforeState Json
+  afterState  Json
   // scaleMetrics / impactMetrics: short "Label: Value" lines (one per line
   // in the admin form), rendered as stat cards — scaleMetrics covers size
   // (users, transactions, documents, workflows), impactMetrics covers
   // measured results (time saved, processing speed, error reduction, etc).
-  scaleMetrics  String[] @default([])
-  impactMetrics String[] @default([])
+  scaleMetrics  Json
+  impactMetrics Json
 
   // Optional forward-looking note on scalability/roadmap for this project.
-  whatsNext String?
+  whatsNext String? @db.Text
 
-  coverImageUrl String?
-  galleryImages String[]
+  coverImageUrl String? @db.Text
+  galleryImages Json
 
-  seoTitle       String?
-  seoDescription String?
+  seoTitle       String? @db.Text
+  seoDescription String? @db.Text
 
   publishedAt DateTime?
 
@@ -235,21 +230,21 @@ model CaseStudy {
 model SiteSettings {
   id Int @id @default(1)
 
-  companyName String
-  logoUrl     String?
+  companyName String @db.VarChar(512)
+  logoUrl     String? @db.Text
 
-  primaryEmail String
-  phoneNumber  String?
-  address      String?
+  primaryEmail String @db.VarChar(512)
+  phoneNumber  String? @db.VarChar(512)
+  address      String? @db.Text
 
   socialLinks Json
 
-  consultationCTA String?
-  analyticsId     String?
+  consultationCTA String? @db.Text
+  analyticsId     String? @db.VarChar(512)
 
   metaDefaults Json
 
-  notificationEmails String[]
+  notificationEmails Json
 
   updatedAt DateTime @updatedAt
 }
@@ -260,10 +255,10 @@ model AuditLog {
   actorId String?
   actor   AdminUser? @relation(fields: [actorId], references: [id])
 
-  action String
+  action String @db.VarChar(512)
 
-  entityType String?
-  entityId   String?
+  entityType String? @db.VarChar(512)
+  entityId   String? @db.VarChar(512)
 
   metadata Json?
 
