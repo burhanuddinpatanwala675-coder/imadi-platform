@@ -9,6 +9,7 @@
   "scripts": {
     "dev": "tsx watch src/server.ts",
     "build": "prisma generate && tsc",
+    "postbuild": "node scripts/migrate-on-deploy.mjs",
     "start": "node dist/src/server.js",
     "start:production": "prisma migrate deploy && node dist/src/server.js",
     "test": "vitest run",
