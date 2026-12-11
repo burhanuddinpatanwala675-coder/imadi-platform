@@ -112,6 +112,13 @@ app.options(/.*/, cors(corsOptions));
 app.use(express.json({ limit: '8mb' }));
 app.use(cookieParser());
 
+// TEMPORARY (2026-12-12): shows the caller's own IP as the app sees it, to
+// find the header Hostinger's CDN uses. Remove once rate limiting is fixed.
+app.get('/api/_client-ip', (req, res) => {
+    const ipHeaders = Object.fromEntries(Object.entries(req.headers).filter(([k]) => /ip|forwarded|client|real|cdn|via/i.test(k)));
+    res.json({ ip: req.ip, ips: req.ips, remote: req.socket.remoteAddress, ipHeaders });
+});
+
 app.use(
     rateLimit({
         windowMs: 15 * 60_000,
