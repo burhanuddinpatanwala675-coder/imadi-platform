@@ -32,6 +32,26 @@ const defaultPublicSiteUrl = production
     : 'http://localhost:3000';
 const publicSiteUrl = (process.env.PUBLIC_SITE_URL || defaultPublicSiteUrl).replace(/\/$/, '');
 
+// The link settings the site and admin panel know about. Keep in step with
+// the PATCH /api/admin/settings schema and socialLinkTargets in site.js.
+const publicSocialLinkKeys = [
+    'linkedin', 'x', 'linkedinCofounder', 'portfolioCofounder', 'instagram', 'facebook',
+    'tiktok', 'youtube', 'maflowUrl', 'hercommerceUrl', 'salesEngineUrl', 'erpUrl',
+] as const;
+
+// Indexable static pages, listed in the sitemap (articles and case studies
+// are added from the database).
+const sitemapPages = [
+    '/', '/about/', '/solutions/', '/products/', '/expertise/', '/process/', '/how-we-build/',
+    '/build-vs-buy/', '/case-studies/', '/insights/', '/ai-lab/', '/ai-demo/', '/assessment/',
+    '/roi-calculator/', '/careers/', '/contact/', '/privacy/', '/terms/',
+];
+
+const escapeHtml = (value: string) => value
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+const escapeXml = escapeHtml;
+
 const origins = (
     process.env.ALLOWED_ORIGINS || (production
         ? 'https://imadi-technologies.netlify.app'
@@ -1109,9 +1129,28 @@ app.get(
                     }
                 });
 
+            // Only what the public pages use. Internal fields (notification
+            // emails, metadata) and stale link keys left in the stored JSON
+            // never reach visitors.
+            const stored = (settings?.socialLinks ?? {}) as Record<string, unknown>;
+            const socialLinks = Object.fromEntries(
+                publicSocialLinkKeys
+                    .filter((key) => typeof stored[key] === 'string' && stored[key])
+                    .map((key) => [key, stored[key]])
+            );
+
             res.json({
                 success: true,
-                data: settings
+                data: settings && {
+                    companyName: settings.companyName,
+                    logoUrl: settings.logoUrl,
+                    primaryEmail: settings.primaryEmail,
+                    phoneNumber: settings.phoneNumber,
+                    address: settings.address,
+                    consultationCTA: settings.consultationCTA,
+                    analyticsId: settings.analyticsId,
+                    socialLinks,
+                }
             });
 
         } catch (error) {
@@ -1980,16 +2019,16 @@ app.get(
 
 app.get('/sitemap.xml', async (_req, res, next) => {
     try {
-        const pages = ['/', '/solutions/', '/expertise/', '/process/', '/insights/', '/case-studies/', '/about/', '/contact/', '/privacy/', '/terms/', '/assessment/', '/careers/', '/how-we-build/', '/build-vs-buy/', '/roi-calculator/', '/ai-demo/', '/products/'];
         const [posts, caseStudies] = await Promise.all([
-            prisma.blogPost.findMany({ where: { status: ContentStatus.published }, select: { slug: true } }),
-            prisma.caseStudy.findMany({ where: { status: ContentStatus.published }, select: { slug: true } }),
+            prisma.blogPost.findMany({ where: { status: ContentStatus.published }, select: { slug: true, updatedAt: true }, orderBy: { publishedAt: 'desc' } }),
+            prisma.caseStudy.findMany({ where: { status: ContentStatus.published }, select: { slug: true, updatedAt: true }, orderBy: { publishedAt: 'desc' } }),
         ]);
-        const dynamicPages = [
-            ...posts.map((post: { slug: string }) => `/article/?slug=${post.slug}`),
-            ...caseStudies.map((item: { slug: string }) => `/case-study/?slug=${item.slug}`),
+        const entries: { loc: string; lastmod?: Date }[] = [
+            ...sitemapPages.map((page) => ({ loc: page })),
+            ...posts.map((post) => ({ loc: `/article/?slug=${encodeURIComponent(post.slug)}`, lastmod: post.updatedAt })),
+            ...caseStudies.map((item) => ({ loc: `/case-study/?slug=${encodeURIComponent(item.slug)}`, lastmod: item.updatedAt })),
         ];
-        const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${[...pages, ...dynamicPages].map((page) => `  <url><loc>${publicSiteUrl}${page}</loc></url>`).join('\n')}\n</urlset>`;
+        const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${entries.map(({ loc, lastmod }) => `  <url><loc>${escapeXml(publicSiteUrl + loc)}</loc>${lastmod ? `<lastmod>${lastmod.toISOString().slice(0, 10)}</lastmod>` : ''}</url>`).join('\n')}\n</urlset>\n`;
         res.type('application/xml').send(xml);
     } catch (e) { next(e); }
 });
@@ -2035,72 +2074,148 @@ if (!publicRoot) {
 // redeploys. Without it they stay in public/uploads as before.
 app.use('/uploads', express.static(mediaUploadDir));
 
+// ---- Public pages and SEO -------------------------------------------------
+// Every HTML page goes through here so it gets a canonical URL, and article /
+// case-study pages get their real title, description and structured data in
+// the HTML itself (search engines and link previews don't wait for site.js).
+// Unknown URLs get a real 404 instead of a copy of the homepage.
+
+type PageMeta = { canonical: string; title?: string; description?: string; image?: string; jsonLd?: object };
+
+const absoluteUrl = (value?: string | null) => {
+    if (!value) return undefined;
+    if (/^https?:\/\//i.test(value)) return value;
+    return publicSiteUrl + (value.startsWith('/') ? value : `/${value}`);
+};
+
+const clip = (value: string, max: number) => (value.length > max ? `${value.slice(0, max - 1).trimEnd()}…` : value);
+
+const applyPageMeta = (html: string, meta: PageMeta) => {
+    let out = html;
+    const setTag = (pattern: RegExp, tag: string) => {
+        out = pattern.test(out) ? out.replace(pattern, () => tag) : out.replace('</head>', () => `    ${tag}\n</head>`);
+    };
+    if (meta.title) {
+        const title = escapeHtml(meta.title);
+        out = out.replace(/<title>[\s\S]*?<\/title>/, () => `<title>${title}</title>`);
+        setTag(/<meta property="og:title"[^>]*>/, `<meta property="og:title" content="${title}">`);
+        setTag(/<meta name="twitter:title"[^>]*>/, `<meta name="twitter:title" content="${title}">`);
+    }
+    if (meta.description) {
+        const description = escapeHtml(clip(meta.description, 300));
+        setTag(/<meta name="description"[^>]*>/, `<meta name="description" content="${description}">`);
+        setTag(/<meta property="og:description"[^>]*>/, `<meta property="og:description" content="${description}">`);
+        setTag(/<meta name="twitter:description"[^>]*>/, `<meta name="twitter:description" content="${description}">`);
+    }
+    if (meta.image) {
+        const image = escapeHtml(meta.image);
+        setTag(/<meta property="og:image"[^>]*>/, `<meta property="og:image" content="${image}">`);
+        setTag(/<meta name="twitter:image"[^>]*>/, `<meta name="twitter:image" content="${image}">`);
+    }
+    const canonical = escapeHtml(meta.canonical);
+    setTag(/<meta property="og:url"[^>]*>/, `<meta property="og:url" content="${canonical}">`);
+    setTag(/<link rel="canonical"[^>]*>/, `<link rel="canonical" href="${canonical}">`);
+    if (meta.jsonLd) {
+        const json = JSON.stringify(meta.jsonLd).replace(/</g, '\\u003c');
+        out = out.replace('</head>', () => `    <script type="application/ld+json">${json}</script>\n</head>`);
+    }
+    return out;
+};
+
+const sendNotFound = async (res: Response) => {
+    res.status(404).setHeader('X-Robots-Tag', 'noindex');
+    const page = path.join(publicRoot, '404.html');
+    if (existsSync(page)) return res.type('html').send(await readFile(page, 'utf8'));
+    return res.type('text').send('Page not found.');
+};
+
+const publisher = { '@type': 'Organization', name: 'Imadi Technologies', url: publicSiteUrl, logo: `${publicSiteUrl}/assets/imadi-technologies-logo.png` };
+
+const contentMeta = async (pagePath: string, slug: string): Promise<PageMeta | null> => {
+    const canonical = `${publicSiteUrl}${pagePath}?slug=${encodeURIComponent(slug)}`;
+    if (pagePath === '/article/') {
+        const post = await prisma.blogPost.findFirst({
+            where: { slug, status: ContentStatus.published },
+            select: { title: true, excerpt: true, seoTitle: true, seoDescription: true, coverImageUrl: true, publishedAt: true, updatedAt: true, category: true },
+        });
+        if (!post) return null;
+        const image = absoluteUrl(post.coverImageUrl);
+        const description = post.seoDescription || post.excerpt;
+        return {
+            canonical,
+            title: `${post.seoTitle || post.title} | Imadi Technologies`,
+            description,
+            image,
+            jsonLd: {
+                '@context': 'https://schema.org', '@type': 'BlogPosting', headline: post.title,
+                description, mainEntityOfPage: canonical, url: canonical,
+                ...(image ? { image } : {}),
+                ...(post.publishedAt ? { datePublished: post.publishedAt.toISOString() } : {}),
+                dateModified: post.updatedAt.toISOString(), articleSection: post.category,
+                author: publisher,
+                publisher,
+            },
+        };
+    }
+    const item = await prisma.caseStudy.findFirst({
+        where: { slug, status: ContentStatus.published },
+        select: { title: true, summary: true, challenge: true, seoTitle: true, seoDescription: true, coverImageUrl: true, publishedAt: true, updatedAt: true },
+    });
+    if (!item) return null;
+    const description = item.seoDescription || item.summary || item.challenge;
+    const image = absoluteUrl(item.coverImageUrl);
+    return {
+        canonical,
+        title: `${item.seoTitle || item.title} | Case study | Imadi Technologies`,
+        description,
+        image,
+        jsonLd: {
+            '@context': 'https://schema.org', '@type': 'Article', headline: item.title, description,
+            mainEntityOfPage: canonical, url: canonical, ...(image ? { image } : {}),
+            ...(item.publishedAt ? { datePublished: item.publishedAt.toISOString() } : {}),
+            dateModified: item.updatedAt.toISOString(), author: publisher, publisher,
+        },
+    };
+};
+
+app.use(async (req, res, next) => {
+    if (req.method !== 'GET' && req.method !== 'HEAD') return next();
+    const pagePath = req.path === '/index.html' ? '/' : req.path;
+    if (pagePath === '/admin' || pagePath.startsWith('/admin/')) {
+        res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+        return next();
+    }
+    if (path.extname(pagePath)) return next();
+    try {
+        let decoded: string;
+        try { decoded = decodeURIComponent(pagePath); } catch { return sendNotFound(res); }
+        const dir = path.resolve(publicRoot, `.${decoded}`);
+        const inside = dir === publicRoot || dir.startsWith(publicRoot + path.sep);
+        const file = path.join(dir, 'index.html');
+        if (!inside || !existsSync(file)) return sendNotFound(res);
+        if (!pagePath.endsWith('/')) {
+            return res.redirect(301, `${pagePath}/${req.originalUrl.slice(req.path.length)}`);
+        }
+        let meta: PageMeta | null = { canonical: publicSiteUrl + pagePath };
+        if (pagePath === '/article/' || pagePath === '/case-study/') {
+            const slug = typeof req.query.slug === 'string' ? req.query.slug.trim() : '';
+            meta = slug ? await contentMeta(pagePath, slug) : null;
+            if (!meta) return sendNotFound(res);
+        }
+        res.type('html').send(applyPageMeta(await readFile(file, 'utf8'), meta));
+    } catch (e) { next(e); }
+});
+
 app.use(
     express.static(
         publicRoot
     )
 );
 
-
-
-app.get(
-    [
-        '/',
-        '/index.html',
-        '/contact',
-        '/contact/',
-    ],
-
-    async (
-        req,
-        res,
-        next
-    ) => {
-
-        try {
-
-            const page =
-                req.path === '/'
-                    ||
-                    req.path === '/index.html'
-                    ? 'index.html'
-                    : 'contact/index.html';
-
-
-            const html =
-                await readFile(
-                    path.join(
-                        publicRoot,
-                        page
-                    ),
-                    'utf8'
-                );
-
-
-            res
-                .type('html')
-                .send(html);
-
-
-        } catch (e) {
-            next(e);
-        }
-
-    }
-);
-
-
-
-app.get(
-    /.*/,
-    (_req, res) =>
-        res.sendFile(
-            path.join(
-                publicRoot,
-                'index.html'
-            )
-        )
-);
+app.use((req, res, next) => {
+    if (req.method !== 'GET' && req.method !== 'HEAD') return next();
+    sendNotFound(res).catch(next);
+});
 
 
 

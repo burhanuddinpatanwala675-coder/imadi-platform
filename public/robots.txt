@@ -1,4 +1,7 @@
 User-agent: *
 Allow: /
+Disallow: /admin/
+Disallow: /api/
+Disallow: /unsubscribe.html
 
 Sitemap: https://imadi-technologies.com/sitemap.xml
