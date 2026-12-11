@@ -112,13 +112,6 @@ app.options(/.*/, cors(corsOptions));
 app.use(express.json({ limit: '8mb' }));
 app.use(cookieParser());
 
-// TEMPORARY (2026-12-12): shows the caller's own IP as the app sees it, to
-// find the header Hostinger's CDN uses. Remove once rate limiting is fixed.
-app.get('/api/_client-ip', (req, res) => {
-    const ipHeaders = Object.fromEntries(Object.entries(req.headers).filter(([k]) => /ip|forwarded|client|real|cdn|via/i.test(k)));
-    res.json({ ip: req.ip, ips: req.ips, remote: req.socket.remoteAddress, ipHeaders });
-});
-
 app.use(
     rateLimit({
         windowMs: 15 * 60_000,
@@ -499,6 +492,18 @@ async function audit(
 
 }
 
+
+const authLimiter = (limit: number, skipSuccessfulRequests = false) => rateLimit({
+    windowMs: 15 * 60_000,
+    limit,
+    skipSuccessfulRequests,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: {
+        success: false,
+        error: { code: 'RATE_LIMITED', message: 'Too many attempts. Please wait 15 minutes and try again.' },
+    },
+});
 
 const publicLimiter = rateLimit({
     windowMs: 60 * 60_000,
@@ -924,11 +929,8 @@ app.get(
 
 app.post(
     '/api/admin/auth/login',
-    rateLimit({
-        windowMs:
-            15 * 60_000,
-        limit: 8,
-    }),
+    // Only failed sign-ins count, and the admin page gets a JSON error it can show.
+    authLimiter(8, true),
 
     async (
         req,
@@ -1098,7 +1100,7 @@ app.post(
     }
 );
 
-app.post('/api/admin/auth/forgot-password', rateLimit({ windowMs: 15 * 60_000, limit: 5 }), async (req, res, next) => {
+app.post('/api/admin/auth/forgot-password', authLimiter(5), async (req, res, next) => {
     try {
         const { email: requestedEmail } = z.object({ email }).parse(req.body);
         const user = await prisma.adminUser.findUnique({ where: { email: requestedEmail } });
@@ -1112,7 +1114,7 @@ app.post('/api/admin/auth/forgot-password', rateLimit({ windowMs: 15 * 60_000, l
     } catch (e) { next(e); }
 });
 
-app.post('/api/admin/auth/reset-password', rateLimit({ windowMs: 15 * 60_000, limit: 5 }), async (req, res, next) => {
+app.post('/api/admin/auth/reset-password', authLimiter(5), async (req, res, next) => {
     try {
         const data = z.object({ token: z.string().length(64), password: z.string().min(12).max(200) }).parse(req.body);
         const tokenHash = crypto.createHash('sha256').update(data.token).digest('hex');
