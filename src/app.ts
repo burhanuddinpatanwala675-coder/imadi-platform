@@ -16,6 +16,11 @@ import swaggerUi from 'swagger-ui-express';
 import { readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
+import { services, serviceBySlug } from './services.js';
+import {
+    breadcrumbs, caseCards, escapeHtml, fillElement, organizationJsonLd, postCards, renderArticle,
+    renderCaseStudy, renderLlmsTxt, renderServicePage, replaceMain, serviceGrid, serviceJsonLd,
+} from './seo-render.js';
 
 export const prisma = new PrismaClient();
 export const app = express();
@@ -47,9 +52,6 @@ const sitemapPages = [
     '/roi-calculator/', '/careers/', '/contact/', '/privacy/', '/terms/',
 ];
 
-const escapeHtml = (value: string) => value
-    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 const escapeXml = escapeHtml;
 
 const origins = (
@@ -2026,6 +2028,17 @@ app.get(
     }
 );
 
+// Plain-language site guide for AI assistants (https://llmstxt.org).
+app.get('/llms.txt', async (_req, res, next) => {
+    try {
+        const [posts, caseStudies] = await Promise.all([
+            prisma.blogPost.findMany({ where: { status: ContentStatus.published }, select: { slug: true, title: true, excerpt: true }, orderBy: { publishedAt: 'desc' } }),
+            prisma.caseStudy.findMany({ where: { status: ContentStatus.published }, select: { slug: true, title: true, seoDescription: true, challenge: true }, orderBy: { publishedAt: 'desc' } }),
+        ]);
+        res.type('text/plain').send(renderLlmsTxt(publicSiteUrl, posts, caseStudies));
+    } catch (e) { next(e); }
+});
+
 app.get('/sitemap.xml', async (_req, res, next) => {
     try {
         const [posts, caseStudies] = await Promise.all([
@@ -2034,6 +2047,7 @@ app.get('/sitemap.xml', async (_req, res, next) => {
         ]);
         const entries: { loc: string; lastmod?: Date }[] = [
             ...sitemapPages.map((page) => ({ loc: page })),
+            ...services.map((service) => ({ loc: `/solutions/${service.slug}/` })),
             ...posts.map((post) => ({ loc: `/article/?slug=${encodeURIComponent(post.slug)}`, lastmod: post.updatedAt })),
             ...caseStudies.map((item) => ({ loc: `/case-study/?slug=${encodeURIComponent(item.slug)}`, lastmod: item.updatedAt })),
         ];
@@ -2089,7 +2103,10 @@ app.use('/uploads', express.static(mediaUploadDir));
 // the HTML itself (search engines and link previews don't wait for site.js).
 // Unknown URLs get a real 404 instead of a copy of the homepage.
 
-type PageMeta = { canonical: string; title?: string; description?: string; image?: string; jsonLd?: object };
+type PageMeta = { canonical: string; title?: string; description?: string; image?: string; type?: 'article'; jsonLd?: object };
+type Page = { html: string; meta: PageMeta };
+
+const contentStyles = `<style>.crumbs{color:var(--muted);font-size:.8rem;margin-bottom:22px}.crumbs a:hover,.service-prose a,.article-content a{color:var(--cyan)}.article-hero h1,.case-study-hero h1,.service-hero h1{font-size:clamp(2.2rem,4.6vw,4rem);line-height:1.04;letter-spacing:-.05em}.service-prose{max-width:820px}.service-prose h2{font-size:clamp(1.8rem,3vw,2.8rem);line-height:1.08;letter-spacing:-.05em}.service-prose h3{font:700 1.15rem/1.3 var(--display);margin:30px 0 8px}.service-prose p,.service-prose li{color:#b4c4d8;margin:0 0 12px}.article-content #article-body h2,.case-body h2{font-size:clamp(1.4rem,2.2vw,1.9rem);line-height:1.2;letter-spacing:-.03em;margin:34px 0 14px}.case-body h2{margin-top:8px}.case-section p+p{margin-top:12px}.article-content #article-body h3{margin:26px 0 10px}.article-content ul{margin:0 0 20px;padding-left:22px;color:var(--muted);line-height:1.75}@media(max-width:760px){.page-hero.service-hero,.page-hero.article-hero{padding-top:70px;padding-bottom:30px}}</style>`;
 
 const absoluteUrl = (value?: string | null) => {
     if (!value) return undefined;
@@ -2097,7 +2114,7 @@ const absoluteUrl = (value?: string | null) => {
     return publicSiteUrl + (value.startsWith('/') ? value : `/${value}`);
 };
 
-const clip = (value: string, max: number) => (value.length > max ? `${value.slice(0, max - 1).trimEnd()}…` : value);
+const clip = (value: string, max: number) => (value.length > max ? `${value.slice(0, max - 1).replace(/\s+\S*$/, '')}…` : value);
 
 const applyPageMeta = (html: string, meta: PageMeta) => {
     let out = html;
@@ -2111,7 +2128,7 @@ const applyPageMeta = (html: string, meta: PageMeta) => {
         setTag(/<meta name="twitter:title"[^>]*>/, `<meta name="twitter:title" content="${title}">`);
     }
     if (meta.description) {
-        const description = escapeHtml(clip(meta.description, 300));
+        const description = escapeHtml(clip(meta.description, 160));
         setTag(/<meta name="description"[^>]*>/, `<meta name="description" content="${description}">`);
         setTag(/<meta property="og:description"[^>]*>/, `<meta property="og:description" content="${description}">`);
         setTag(/<meta name="twitter:description"[^>]*>/, `<meta name="twitter:description" content="${description}">`);
@@ -2121,6 +2138,7 @@ const applyPageMeta = (html: string, meta: PageMeta) => {
         setTag(/<meta property="og:image"[^>]*>/, `<meta property="og:image" content="${image}">`);
         setTag(/<meta name="twitter:image"[^>]*>/, `<meta name="twitter:image" content="${image}">`);
     }
+    if (meta.type) setTag(/<meta property="og:type"[^>]*>/, `<meta property="og:type" content="${meta.type}">`);
     const canonical = escapeHtml(meta.canonical);
     setTag(/<meta property="og:url"[^>]*>/, `<meta property="og:url" content="${canonical}">`);
     setTag(/<link rel="canonical"[^>]*>/, `<link rel="canonical" href="${canonical}">`);
@@ -2140,55 +2158,107 @@ const sendNotFound = async (res: Response) => {
 
 const publisher = { '@type': 'Organization', name: 'Imadi Technologies', url: publicSiteUrl, logo: `${publicSiteUrl}/assets/imadi-technologies-logo.png` };
 
-const contentMeta = async (pagePath: string, slug: string): Promise<PageMeta | null> => {
+const postSummary = { slug: true, title: true, excerpt: true, category: true, publishedAt: true } as const;
+const caseSummary = { slug: true, title: true, industry: true, featured: true, challenge: true, solution: true, outcomes: true, impactHeadline: true, technologies: true } as const;
+const withStyles = (html: string) => html.replace('</head>', () => `    ${contentStyles}\n</head>`);
+
+const contentPage = async (pagePath: string, slug: string, html: string): Promise<Page | null> => {
     const canonical = `${publicSiteUrl}${pagePath}?slug=${encodeURIComponent(slug)}`;
-    if (pagePath === '/article/') {
-        const post = await prisma.blogPost.findFirst({
-            where: { slug, status: ContentStatus.published },
-            select: { title: true, excerpt: true, seoTitle: true, seoDescription: true, coverImageUrl: true, publishedAt: true, updatedAt: true, category: true },
-        });
-        if (!post) return null;
-        const image = absoluteUrl(post.coverImageUrl);
-        const description = post.seoDescription || post.excerpt;
-        return {
-            canonical,
-            title: `${post.seoTitle || post.title} | Imadi Technologies`,
-            description,
-            image,
-            jsonLd: {
-                '@context': 'https://schema.org', '@type': 'BlogPosting', headline: post.title,
-                description, mainEntityOfPage: canonical, url: canonical,
-                ...(image ? { image } : {}),
-                ...(post.publishedAt ? { datePublished: post.publishedAt.toISOString() } : {}),
-                dateModified: post.updatedAt.toISOString(), articleSection: post.category,
-                author: publisher,
-                publisher,
-            },
-        };
-    }
-    const item = await prisma.caseStudy.findFirst({
-        where: { slug, status: ContentStatus.published },
-        select: { title: true, summary: true, challenge: true, seoTitle: true, seoDescription: true, coverImageUrl: true, publishedAt: true, updatedAt: true },
-    });
+    const isArticle = pagePath === '/article/';
+    const where = { slug, status: ContentStatus.published };
+    const item = isArticle ? await prisma.blogPost.findFirst({ where }) : await prisma.caseStudy.findFirst({ where });
     if (!item) return null;
-    const description = item.seoDescription || item.summary || item.challenge;
+    let main: string;
+    let description: string;
+    let section: string;
+    if ('content' in item) {
+        const more = await prisma.blogPost.findMany({ where: { status: ContentStatus.published, slug: { not: slug } }, select: postSummary, orderBy: { publishedAt: 'desc' }, take: 3 });
+        main = renderArticle(item, more);
+        description = item.seoDescription || item.excerpt || item.title;
+        section = item.category || 'Insights';
+    } else {
+        main = renderCaseStudy(item);
+        description = item.seoDescription || item.summary || item.challenge;
+        section = item.industry;
+    }
     const image = absoluteUrl(item.coverImageUrl);
+    const parent = isArticle ? { name: 'Insights', path: '/insights/' } : { name: 'Case studies', path: '/case-studies/' };
     return {
-        canonical,
-        title: `${item.seoTitle || item.title} | Case study | Imadi Technologies`,
-        description,
-        image,
-        jsonLd: {
-            '@context': 'https://schema.org', '@type': 'Article', headline: item.title, description,
-            mainEntityOfPage: canonical, url: canonical, ...(image ? { image } : {}),
-            ...(item.publishedAt ? { datePublished: item.publishedAt.toISOString() } : {}),
-            dateModified: item.updatedAt.toISOString(), author: publisher, publisher,
+        html: withStyles(replaceMain(html, main)),
+        meta: {
+            canonical, description, image, type: 'article',
+            title: `${item.seoTitle || item.title} | Imadi Technologies`,
+            jsonLd: {
+                '@context': 'https://schema.org',
+                '@graph': [
+                    {
+                        '@type': isArticle ? 'BlogPosting' : 'Article', headline: item.title, description,
+                        mainEntityOfPage: canonical, url: canonical, image: image || `${publicSiteUrl}/assets/og-image.png`,
+                        ...(item.publishedAt ? { datePublished: item.publishedAt.toISOString() } : {}),
+                        dateModified: item.updatedAt.toISOString(), articleSection: section, inLanguage: 'en',
+                        author: publisher, publisher,
+                    },
+                    breadcrumbs(publicSiteUrl, [parent, { name: item.title, path: canonical.slice(publicSiteUrl.length) }]),
+                ],
+            },
         },
     };
 };
 
+const servicePage = async (slug: string): Promise<Page | null> => {
+    const service = serviceBySlug.get(slug);
+    if (!service) return null;
+    const shell = await readFile(path.join(publicRoot, 'solutions', 'index.html'), 'utf8');
+    return {
+        html: withStyles(replaceMain(shell, renderServicePage(service))),
+        meta: {
+            canonical: `${publicSiteUrl}/solutions/${service.slug}/`, title: `${service.title} | Imadi Technologies`,
+            description: service.description, jsonLd: serviceJsonLd(service, publicSiteUrl),
+        },
+    };
+};
+
+// Lists that site.js also draws are pre-filled so they exist without JavaScript.
+const staticPage = async (pagePath: string, html: string): Promise<Page> => {
+    const meta: PageMeta = { canonical: publicSiteUrl + pagePath };
+    const published = { status: ContentStatus.published };
+    const caseOrder = [{ featured: 'desc' as const }, { publishedAt: 'desc' as const }];
+    if (pagePath === '/') {
+        const [settings, cases] = await Promise.all([
+            prisma.siteSettings.findUnique({ where: { id: 1 } }),
+            prisma.caseStudy.findMany({ where: published, select: caseSummary, orderBy: caseOrder }),
+        ]);
+        const links = Object.fromEntries(Object.entries((settings?.socialLinks ?? {}) as Record<string, unknown>)
+            .filter((entry): entry is [string, string] => typeof entry[1] === 'string' && entry[1] !== ''));
+        const organization = JSON.stringify(organizationJsonLd(publicSiteUrl, { ...settings, links })).replace(/</g, '\\u003c');
+        let out = fillElement(html, 'org-jsonld', organization);
+        // Same choice as site.js: ALICO is left off the homepage by request.
+        const featured = cases.filter((item) => !/alico/i.test(`${item.slug} ${item.title}`)).slice(0, 3);
+        if (featured.length) {
+            out = fillElement(out, 'proof-work-list', caseCards(featured, 'h3'))
+                .replace('id="proof-work" hidden', 'id="proof-work"');
+        }
+        meta.jsonLd = { '@context': 'https://schema.org', '@type': 'WebSite', '@id': `${publicSiteUrl}/#website`, name: 'Imadi Technologies', url: `${publicSiteUrl}/`, publisher: { '@id': `${publicSiteUrl}/#organization` } };
+        return { html: out, meta };
+    }
+    const name = (html.match(/<title>([^<|]+)/)?.[1] ?? '').replace(/&amp;/g, '&').trim();
+    meta.jsonLd = { '@context': 'https://schema.org', ...breadcrumbs(publicSiteUrl, [{ name, path: pagePath }]) };
+    if (pagePath === '/insights/') {
+        const posts = await prisma.blogPost.findMany({ where: published, select: postSummary, orderBy: { publishedAt: 'desc' } });
+        if (posts.length) html = fillElement(html, 'insights-list', postCards(posts));
+    } else if (pagePath === '/case-studies/') {
+        const cases = await prisma.caseStudy.findMany({ where: published, select: caseSummary, orderBy: caseOrder });
+        if (cases.length) html = fillElement(html, 'case-studies-list', caseCards(cases));
+    } else if (pagePath === '/solutions/') {
+        html = fillElement(html, 'service-list', serviceGrid());
+    }
+    return { html, meta };
+};
+
 app.use(async (req, res, next) => {
     if (req.method !== 'GET' && req.method !== 'HEAD') return next();
+    // One address per page: www is a copy of the site, so send it to the main one.
+    if (req.hostname === `www.${new URL(publicSiteUrl).hostname}`) return res.redirect(301, publicSiteUrl + req.originalUrl);
     const pagePath = req.path === '/index.html' ? '/' : req.path;
     if (pagePath === '/admin' || pagePath.startsWith('/admin/')) {
         res.setHeader('X-Robots-Tag', 'noindex, nofollow');
@@ -2201,17 +2271,20 @@ app.use(async (req, res, next) => {
         const dir = path.resolve(publicRoot, `.${decoded}`);
         const inside = dir === publicRoot || dir.startsWith(publicRoot + path.sep);
         const file = path.join(dir, 'index.html');
-        if (!inside || !existsSync(file)) return sendNotFound(res);
+        const serviceSlug = /^\/solutions\/([a-z0-9-]+)\/?$/.exec(decoded)?.[1];
+        const isService = Boolean(serviceSlug && serviceBySlug.has(serviceSlug));
+        if (!isService && (!inside || !existsSync(file))) return sendNotFound(res);
         if (!pagePath.endsWith('/')) {
             return res.redirect(301, `${pagePath}/${req.originalUrl.slice(req.path.length)}`);
         }
-        let meta: PageMeta | null = { canonical: publicSiteUrl + pagePath };
-        if (pagePath === '/article/' || pagePath === '/case-study/') {
+        let page: Page | null;
+        if (isService) page = await servicePage(serviceSlug!);
+        else if (pagePath === '/article/' || pagePath === '/case-study/') {
             const slug = typeof req.query.slug === 'string' ? req.query.slug.trim() : '';
-            meta = slug ? await contentMeta(pagePath, slug) : null;
-            if (!meta) return sendNotFound(res);
-        }
-        res.type('html').send(applyPageMeta(await readFile(file, 'utf8'), meta));
+            page = slug ? await contentPage(pagePath, slug, await readFile(file, 'utf8')) : null;
+        } else page = await staticPage(pagePath, await readFile(file, 'utf8'));
+        if (!page) return sendNotFound(res);
+        res.type('html').send(applyPageMeta(page.html, page.meta));
     } catch (e) { next(e); }
 });
 
