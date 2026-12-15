@@ -52,7 +52,7 @@ function withWakeUpNotice(statusEl, message = 'Connecting to Imadi services — 
         if (whatsappNumber) {
             const button = document.createElement('a');
             button.className = 'whatsapp-button';
-            button.href = `https://web.whatsapp.com/send?phone=${whatsappNumber}&text=${encodeURIComponent('Hello Imadi Technologies, I would like to speak with your team.')}`;
+            button.href = `https://wa.me/${whatsappNumber}?text=${encodeURIComponent('Hello Imadi Technologies, I would like to speak with your team.')}`;
             button.target = '_blank';
             button.rel = 'noopener noreferrer';
             button.setAttribute('aria-label', 'Chat with our team on WhatsApp');
