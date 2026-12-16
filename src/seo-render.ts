@@ -274,6 +274,7 @@ ${posts.map((post) => line(post.title, articleUrl(post.slug), post.excerpt || ''
 ${line('About', '/about/', 'Who Imadi Technologies is and why it was founded.')}
 ${line('Process', '/process/', 'The four stages of a project: Understand, Identify, Build, Improve.')}
 ${line('How we build', '/how-we-build/', 'Engineering principles for software and AI systems.')}
+${line('FAQ', '/faq/', 'Answers about working with us, automation, WhatsApp, AI agents and business software.')}
 ${line('ROI calculator', '/roi-calculator/', 'Estimate what a repetitive task costs and what automating it could save.')}
 ${line('AI opportunity assessment', '/assessment/', 'Six questions that suggest where AI could help a business.')}
 ${line('Contact', '/contact/', 'Contact details and enquiry form.')}

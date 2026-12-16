@@ -1034,3 +1034,14 @@ footer {
 .article-content #article-body .faq p {
     margin-bottom: 20px
 }
+
+.faq p a {
+    color: var(--cyan);
+    text-decoration: underline;
+    text-underline-offset: 3px
+}
+
+.faq-group {
+    padding: 36px 0;
+    scroll-margin-top: 70px
+}

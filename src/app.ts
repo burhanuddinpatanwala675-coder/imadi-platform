@@ -49,7 +49,7 @@ const publicSocialLinkKeys = [
 const sitemapPages = [
     '/', '/about/', '/solutions/', '/products/', '/expertise/', '/process/', '/how-we-build/',
     '/build-vs-buy/', '/case-studies/', '/insights/', '/ai-lab/', '/ai-demo/', '/assessment/',
-    '/roi-calculator/', '/careers/', '/contact/', '/privacy/', '/terms/',
+    '/roi-calculator/', '/faq/', '/careers/', '/contact/', '/privacy/', '/terms/',
 ];
 
 const escapeXml = escapeHtml;
