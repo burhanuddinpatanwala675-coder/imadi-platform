@@ -979,3 +979,58 @@ footer {
         transition: none
     }
 }
+
+.article-content .table-scroll {
+    overflow-x: auto;
+    margin: 0 0 24px
+}
+
+.article-content table {
+    width: 100%;
+    min-width: 460px;
+    border-collapse: collapse;
+    line-height: 1.5
+}
+
+.article-content th,
+.article-content td {
+    padding: 12px 14px;
+    border: 1px solid var(--line);
+    text-align: left;
+    vertical-align: top
+}
+
+.article-content thead th {
+    color: var(--cyan)
+}
+
+.article-content #article-body a {
+    color: var(--cyan);
+    text-decoration: underline;
+    text-underline-offset: 3px
+}
+
+.faq {
+    border-bottom: 1px solid var(--line)
+}
+
+.faq summary {
+    padding: 18px 0;
+    cursor: pointer;
+    font-weight: 700;
+    line-height: 1.5
+}
+
+.faq summary:hover {
+    color: var(--cyan)
+}
+
+.faq p {
+    margin: 0 0 20px;
+    color: var(--muted);
+    line-height: 1.75
+}
+
+.article-content #article-body .faq p {
+    margin-bottom: 20px
+}
