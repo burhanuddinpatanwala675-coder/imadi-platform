@@ -880,7 +880,17 @@ footer {
     }
 }
 
-@media(max-width:850px) {
+/* The longest menus have ten items: tighten them on small laptops, then
+   switch to the menu button before they run out of room. */
+@media(max-width:1080px) {
+    .navlinks {
+        gap: 16px;
+        font-size: .78rem;
+        white-space: nowrap
+    }
+}
+
+@media(max-width:960px) {
     .navlinks {
         display: none
     }
@@ -904,7 +914,9 @@ footer {
     .nav .call {
         display: none
     }
+}
 
+@media(max-width:850px) {
     .three {
         grid-template-columns: 1fr 1fr
     }
