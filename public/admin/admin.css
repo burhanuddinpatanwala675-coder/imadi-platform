@@ -333,6 +333,7 @@ th:last-child {
 }
 
 .inquiry-card select,
+.inquiry-card input,
 .inquiry-card textarea,
 form input,
 form select,
@@ -357,6 +358,53 @@ form textarea,
     margin-top: 13px;
     display: flex;
     justify-content: flex-end
+}
+
+.inquiry-contact {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-top: 14px
+}
+
+.contact-button {
+    padding: 10px 14px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    color: var(--ink);
+    font-size: .84rem;
+    font-weight: 800;
+    text-decoration: none
+}
+
+.contact-button:hover {
+    border-color: currentColor
+}
+
+.reply-box {
+    margin-top: 12px;
+    padding: 14px;
+    border: 1px solid var(--line);
+    border-radius: 12px
+}
+
+.reply-box .inquiry-actions {
+    gap: 8px
+}
+
+.inquiry-reply {
+    margin-top: 10px;
+    color: var(--muted);
+    font-size: .84rem
+}
+
+.inquiry-reply summary {
+    cursor: pointer
+}
+
+.inquiry-reply p {
+    white-space: pre-wrap
 }
 
 .post-editor {

@@ -1,6 +1,6 @@
 import 'dotenv/config';
 
-import { notifyContact, sendNewsletterConfirmation, sendPasswordReset } from './mail.js';
+import { notifyContact, sendInquiryReply, sendNewsletterConfirmation, sendPasswordReset } from './mail.js';
 import express, { NextFunction, Request, Response } from 'express';
 import helmet from 'helmet';
 import cors from 'cors';
@@ -1650,9 +1650,33 @@ app.get(
 
 
 
+            const replies = await prisma.auditLog.findMany({
+                where: {
+                    action: 'inquiry.replied',
+                    entityId: { in: inquiries.map((item) => item.id) },
+                },
+                select: {
+                    entityId: true,
+                    metadata: true,
+                    createdAt: true,
+                    actor: { select: { fullName: true } },
+                },
+                orderBy: { createdAt: 'asc' },
+            });
+
+
             success(
                 res,
-                inquiries
+                inquiries.map((item) => ({
+                    ...item,
+                    replies: replies
+                        .filter((reply) => reply.entityId === item.id)
+                        .map(({ metadata, createdAt, actor }) => ({
+                            ...(metadata as { subject?: string; message?: string } | null),
+                            sentAt: createdAt,
+                            sentBy: actor?.fullName ?? null,
+                        })),
+                }))
             );
 
 
@@ -1714,6 +1738,70 @@ app.patch(
                 item
             );
 
+
+        } catch (e) {
+            next(e);
+        }
+
+    }
+);
+
+
+const inquiryReply = z.object({
+    subject: z.string().trim().min(1).max(200),
+    message: z.string().trim().min(1).max(5000),
+});
+
+
+app.post(
+    '/api/admin/inquiries/:id/reply',
+    authLimiter(40),
+    csrf,
+    requireAuth([
+        AdminRole.super_admin,
+        AdminRole.sales,
+    ]),
+
+    async (
+        req: AuthRequest,
+        res,
+        next
+    ) => {
+
+        try {
+
+            const data = inquiryReply.parse(req.body);
+
+            const inquiry = await prisma.contactInquiry.findUnique({
+                where: { id: String(req.params.id) },
+            });
+
+            if (!inquiry) {
+                return fail(res, 'NOT_FOUND', 'This inquiry no longer exists.', 404);
+            }
+
+            try {
+                await sendInquiryReply(inquiry.workEmail, data.subject, data.message);
+            } catch (error) {
+                console.error('INQUIRY REPLY ERROR:', error);
+                return fail(res, 'EMAIL_FAILED', 'The email could not be sent. Your message is still here, so please try again.', 502);
+            }
+
+            // The email has gone. A failure from here on must not look like a
+            // failed send, or the customer would be emailed twice.
+            try {
+                await audit(req, 'inquiry.replied', 'ContactInquiry', inquiry.id, data);
+                if (inquiry.status === 'new') {
+                    await prisma.contactInquiry.update({
+                        where: { id: inquiry.id },
+                        data: { status: 'contacted' },
+                    });
+                }
+            } catch (error) {
+                console.error('INQUIRY REPLY RECORD ERROR:', error);
+            }
+
+            success(res, { sent: true });
 
         } catch (e) {
             next(e);

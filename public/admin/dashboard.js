@@ -58,6 +58,25 @@ function renderDashboard(data) {
     $('#recent-inquiries').innerHTML = data.recentLeads.length ? data.recentLeads.map((item) => `<tr><td>${escapeHtml(item.name)}</td><td>${escapeHtml(item.companyName)}</td><td>${statusBadge(item.status)}</td><td>${formatDate(item.createdAt)}</td></tr>`).join('') : '<tr><td colspan="4" class="empty">No inquiries yet.</td></tr>';
 }
 
+// wa.me needs the full international number in digits only. Local numbers
+// (starting with a single 0) are taken to be Pakistani.
+function whatsappNumber(phone) {
+    let digits = String(phone || '').replace(/\(0\)/g, '').replace(/\D/g, '');
+    if (digits.startsWith('00')) digits = digits.slice(2);
+    else if (digits.startsWith('0')) digits = `92${digits.slice(1)}`;
+    return digits.length >= 8 && digits.length <= 15 ? digits : '';
+}
+
+function contactOptions(item) {
+    const firstName = item.name.trim().split(/\s+/)[0];
+    const sender = state.user?.fullName ? `${state.user.fullName}\nImadi Technologies` : 'Imadi Technologies';
+    const number = whatsappNumber(item.phoneNumber);
+    const greeting = encodeURIComponent(`Hello ${firstName}, this is Imadi Technologies. Thank you for your enquiry.`);
+    const canEmail = ['super_admin', 'sales'].includes(state.user?.role);
+    const replies = (item.replies || []).map((reply) => `<details class="inquiry-reply"><summary>Emailed ${formatDate(reply.sentAt)}${reply.sentBy ? ` by ${escapeHtml(reply.sentBy)}` : ''}: ${escapeHtml(reply.subject)}</summary><p>${escapeHtml(reply.message)}</p></details>`).join('');
+    return `<div class="inquiry-contact">${canEmail ? `<button class="primary-button open-reply" data-id="${item.id}">Reply by email</button>` : ''}${number ? `<a class="contact-button" href="https://wa.me/${number}?text=${greeting}" target="_blank" rel="noopener">WhatsApp</a><a class="contact-button" href="tel:+${number}">Call</a>` : '<span class="inquiry-meta">No phone number given</span>'}</div><div class="reply-box" data-id="${item.id}" hidden><p>To: ${escapeHtml(item.workEmail)}</p><label>Subject<input class="reply-subject" maxlength="200" value="Your enquiry to Imadi Technologies"></label><label>Message<textarea class="reply-message" maxlength="5000" rows="9">${escapeHtml(`Hi ${firstName},\n\nThank you for contacting Imadi Technologies.\n\n\n\nKind regards,\n${sender}`)}</textarea></label><div class="inquiry-actions"><button class="text-button cancel-reply" data-id="${item.id}">Cancel</button><button class="primary-button send-reply" data-id="${item.id}">Send email</button></div></div>${replies}`;
+}
+
 function renderInquiries() {
     const filter = $('#inquiry-filter').value;
     const items = filter ? state.inquiries.filter((item) => item.status === filter) : state.inquiries;
@@ -69,7 +88,7 @@ function renderInquiries() {
             item.toolsUsed ? `Current tools: ${escapeHtml(item.toolsUsed)}` : null,
             item.timeline ? `Timeline: ${escapeHtml(item.timeline)}` : null,
         ].filter(Boolean).join(' · ');
-        return `<article class="inquiry-card"><div><h3>${escapeHtml(item.name)}</h3><p class="inquiry-meta">${escapeHtml(item.workEmail)} · ${escapeHtml(item.companyName)}</p>${statusBadge(item.status)}</div>${context ? `<p class="inquiry-meta">${context}</p>` : ''}<p>${escapeHtml(item.message)}</p><label>Status<select class="inquiry-status" data-id="${item.id}">${['new','contacted','qualified','proposal_sent','won','lost','archived'].map((status) => `<option value="${status}" ${item.status === status ? 'selected' : ''}>${status.replace(/_/g, ' ')}</option>`).join('')}</select></label><label>Assign to<select class="inquiry-assignee" data-id="${item.id}"><option value="">Unassigned</option>${state.users.map((user) => `<option value="${user.id}" ${item.assignedToId === user.id ? 'selected' : ''}>${escapeHtml(user.fullName)} (${escapeHtml(user.role)})</option>`).join('')}</select></label><label>Internal notes<textarea class="inquiry-notes" data-id="${item.id}">${escapeHtml(item.notes || '')}</textarea></label><div class="inquiry-actions"><button class="primary-button save-inquiry" data-id="${item.id}">Save changes</button><button class="text-button danger-button delete-inquiry" data-id="${item.id}">Delete</button></div></article>`;
+        return `<article class="inquiry-card"><div><h3>${escapeHtml(item.name)}</h3><p class="inquiry-meta">${escapeHtml(item.workEmail)}${item.phoneNumber ? ` · ${escapeHtml(item.phoneNumber)}` : ''} · ${escapeHtml(item.companyName)}</p>${statusBadge(item.status)}</div>${context ? `<p class="inquiry-meta">${context}</p>` : ''}<p>${escapeHtml(item.message)}</p>${contactOptions(item)}<label>Status<select class="inquiry-status" data-id="${item.id}">${['new','contacted','qualified','proposal_sent','won','lost','archived'].map((status) => `<option value="${status}" ${item.status === status ? 'selected' : ''}>${status.replace(/_/g, ' ')}</option>`).join('')}</select></label><label>Assign to<select class="inquiry-assignee" data-id="${item.id}"><option value="">Unassigned</option>${state.users.map((user) => `<option value="${user.id}" ${item.assignedToId === user.id ? 'selected' : ''}>${escapeHtml(user.fullName)} (${escapeHtml(user.role)})</option>`).join('')}</select></label><label>Internal notes<textarea class="inquiry-notes" data-id="${item.id}">${escapeHtml(item.notes || '')}</textarea></label><div class="inquiry-actions"><button class="primary-button save-inquiry" data-id="${item.id}">Save changes</button><button class="text-button danger-button delete-inquiry" data-id="${item.id}">Delete</button></div></article>`;
     }).join('') : '<p class="empty">No inquiries match this filter.</p>';
 }
 
@@ -154,6 +173,20 @@ document.addEventListener('click', async (event) => {
         if (button.classList.contains('subscriber-status')) { await api(`/api/admin/subscribers/${button.dataset.id}`, { method: 'PATCH', body: JSON.stringify({ status: button.dataset.status }) }); await loadAll(); return setStatus('Subscriber updated.', 'success'); }
         if (button.classList.contains('delete-post')) { if (!confirm('Delete this post permanently?')) return; await api(`/api/admin/blog/${button.dataset.id}`, { method: 'DELETE' }); await loadAll(); return setStatus('Post deleted.', 'success'); }
         if (button.classList.contains('delete-user')) { if (!confirm('Remove this team member?')) return; await api(`/api/admin/users/${button.dataset.id}`, { method: 'DELETE' }); await loadAll(); return setStatus('Team member removed.', 'success'); }
+        if (button.classList.contains('open-reply') || button.classList.contains('cancel-reply')) { const box = $(`.reply-box[data-id="${button.dataset.id}"]`); box.hidden = button.classList.contains('cancel-reply') || !box.hidden; if (!box.hidden) box.querySelector('.reply-message').focus(); return; }
+        if (button.classList.contains('send-reply')) {
+            const id = button.dataset.id;
+            const box = $(`.reply-box[data-id="${id}"]`);
+            const subject = box.querySelector('.reply-subject').value.trim();
+            const message = box.querySelector('.reply-message').value.trim();
+            if (!subject || !message) return setStatus('Please add a subject and a message.', 'error');
+            button.disabled = true; button.textContent = 'Sending…';
+            try { await api(`/api/admin/inquiries/${id}/reply`, { method: 'POST', body: JSON.stringify({ subject, message }) }); }
+            catch (error) { button.disabled = false; button.textContent = 'Send email'; throw error; }
+            box.hidden = true;
+            await loadAll();
+            return setStatus('Email sent.', 'success');
+        }
         if (button.classList.contains('save-inquiry')) { const id = button.dataset.id; await api(`/api/admin/inquiries/${id}`, { method: 'PATCH', body: JSON.stringify({ status: $(`.inquiry-status[data-id="${id}"]`).value, assignedToId: $(`.inquiry-assignee[data-id="${id}"]`).value || null, notes: $(`.inquiry-notes[data-id="${id}"]`).value }) }); await loadAll(); return setStatus('Inquiry updated.', 'success'); }
         if (button.classList.contains('delete-inquiry')) { if (!confirm('Delete this inquiry permanently?')) return; await api(`/api/admin/inquiries/${button.dataset.id}`, { method: 'DELETE' }); await loadAll(); return setStatus('Inquiry deleted.', 'success'); }
         if (button.id === 'logout') { await api('/api/admin/auth/logout', { method: 'POST' }); window.location.replace('index.html'); }
